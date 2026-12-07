@@ -50,6 +50,8 @@ type config struct {
 	AutoReconnect bool
 	// EnableRawEvents is whether the Gateway should emit EventRaw. Defaults to false.
 	EnableRawEvents bool
+	// DispatchFilter decides which dispatch events are decoded. Defaults to nil, which keeps all of them.
+	DispatchFilter DispatchFilterFunc
 	// EnableResumeURL is whether the Gateway should enable the resumeURL. Defaults to true.
 	EnableResumeURL bool
 	// RateLimiter is the RateLimiter of the Gateway. Defaults to NewRateLimiter().
@@ -183,6 +185,13 @@ func WithAutoReconnect(autoReconnect bool) ConfigOpt {
 func WithEnableRawEvents(enableRawEventEvents bool) ConfigOpt {
 	return func(config *config) {
 		config.EnableRawEvents = enableRawEventEvents
+	}
+}
+
+// WithDispatchFilter sets a DispatchFilterFunc that drops dispatch events before they are decoded.
+func WithDispatchFilter(filter DispatchFilterFunc) ConfigOpt {
+	return func(config *config) {
+		config.DispatchFilter = filter
 	}
 }
 

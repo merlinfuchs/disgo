@@ -42,19 +42,19 @@ func (t CompressionType) String() string {
 	return string(t)
 }
 
-func newTransport(typ CompressionType, conn *websocket.Conn, logger *slog.Logger) transport {
+func newTransport(typ CompressionType, conn *websocket.Conn, logger *slog.Logger, filter DispatchFilterFunc) transport {
 	switch typ {
 	case CompressionZlibStream:
-		return newZlibStreamTransport(conn, logger)
+		return newZlibStreamTransport(conn, logger, filter)
 	case CompressionZstdStream:
-		return newZstdStreamTransport(conn, logger)
+		return newZstdStreamTransport(conn, logger, filter)
 	default:
 		// zlibPayloadTransport supports both compressed (using zlib)
 		// and uncompressed payloads
 		//
 		// The identify payload will state whether (some) payloads
 		// will be compressed or not
-		return newZlibPayloadTransport(conn, logger)
+		return newZlibPayloadTransport(conn, logger, filter)
 	}
 }
 
@@ -79,6 +79,7 @@ type transport interface {
 type baseTransport struct {
 	conn   *websocket.Conn
 	logger *slog.Logger
+	filter DispatchFilterFunc
 	closed atomic.Bool
 }
 
@@ -102,9 +103,19 @@ func (t *baseTransport) parseMessage(r io.Reader) (*Message, error) {
 		}()
 	}
 
+	var raw rawMessage
+	if err := json.NewDecoder(r).Decode(&raw); err != nil {
+		t.logger.Error("error while parsing gateway message", slog.Any("err", err))
+		return nil, nil
+	}
+
+	// READY and RESUMED start the session, so they are never dropped.
+	if raw.Op == OpcodeDispatch && t.filter != nil && raw.T != EventTypeReady && raw.T != EventTypeResumed && !t.filter(raw.T, raw.D) {
+		return &Message{Op: raw.Op, S: raw.S, T: raw.T, D: EventFiltered{}}, nil
+	}
+
 	var message Message
-	err := json.NewDecoder(r).Decode(&message)
-	if err != nil {
+	if err := message.decode(raw); err != nil {
 		t.logger.Error("error while parsing gateway message", slog.Any("err", err))
 		return nil, nil
 	}
@@ -167,11 +178,12 @@ type zstdStreamTransport struct {
 	buffer   *pipeBuffer
 }
 
-func newZstdStreamTransport(conn *websocket.Conn, logger *slog.Logger) *zstdStreamTransport {
+func newZstdStreamTransport(conn *websocket.Conn, logger *slog.Logger, filter DispatchFilterFunc) *zstdStreamTransport {
 	return &zstdStreamTransport{
 		baseTransport: baseTransport{
 			conn:   conn,
 			logger: logger,
+			filter: filter,
 		},
 		buffer: new(pipeBuffer),
 	}
@@ -223,11 +235,12 @@ type zlibStreamTransport struct {
 	buffer   *pipeBuffer
 }
 
-func newZlibStreamTransport(conn *websocket.Conn, logger *slog.Logger) *zlibStreamTransport {
+func newZlibStreamTransport(conn *websocket.Conn, logger *slog.Logger, filter DispatchFilterFunc) *zlibStreamTransport {
 	return &zlibStreamTransport{
 		baseTransport: baseTransport{
 			conn:   conn,
 			logger: logger,
+			filter: filter,
 		},
 		buffer: new(pipeBuffer),
 	}
@@ -289,11 +302,12 @@ type zlibPayloadTransport struct {
 	baseTransport
 }
 
-func newZlibPayloadTransport(conn *websocket.Conn, logger *slog.Logger) *zlibPayloadTransport {
+func newZlibPayloadTransport(conn *websocket.Conn, logger *slog.Logger, filter DispatchFilterFunc) *zlibPayloadTransport {
 	return &zlibPayloadTransport{
 		baseTransport: baseTransport{
 			conn:   conn,
 			logger: logger,
+			filter: filter,
 		},
 	}
 }

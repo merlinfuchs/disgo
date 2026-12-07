@@ -40,6 +40,12 @@ type EventInvalid struct {
 func (EventInvalid) messageData() {}
 func (EventInvalid) eventData()   {}
 
+// EventFiltered is a dispatch event the DispatchFilterFunc dropped. It is never decoded or passed to event handlers.
+type EventFiltered struct{}
+
+func (EventFiltered) messageData() {}
+func (EventFiltered) eventData()   {}
+
 // EventReady is the event sent by discord when you successfully Identify
 type EventReady struct {
 	Version          int                        `json:"v"`

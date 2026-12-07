@@ -99,6 +99,14 @@ type (
 	// CreateFunc is a type that is used to create a new Gateway(s).
 	CreateFunc func(token string, eventHandlerFunc EventHandlerFunc, opts ...ConfigOpt) Gateway
 
+	// DispatchFilterFunc is called with the type and raw JSON payload of each dispatch event before it
+	// is decoded. Returning false drops the event: it isn't decoded or passed to the EventHandlerFunc,
+	// and only its sequence number is kept for resuming. READY and RESUMED are never passed to it.
+	//
+	// It runs on the goroutine reading from the gateway, for every event of every shard, so it must be
+	// fast, safe for concurrent use and must not keep data after it returns.
+	DispatchFilterFunc func(eventType EventType, data []byte) bool
+
 	// CloseHandlerFunc is a function that is called when the Gateway is closed.
 	CloseHandlerFunc func(gateway Gateway, err error, reconnect bool)
 )
@@ -314,7 +322,7 @@ func (g *gatewayImpl) open(ctx context.Context) error {
 		return nil
 	})
 
-	t := newTransport(g.config.Compression, conn, g.config.Logger)
+	t := newTransport(g.config.Compression, conn, g.config.Logger, g.config.DispatchFilter)
 	g.conn = t
 	g.connMu.Unlock()
 
@@ -679,6 +687,10 @@ func (g *gatewayImpl) listen(conn transport, ready func(error)) {
 			g.sessionMu.Lock()
 			g.session.sequence = message.S
 			g.sessionMu.Unlock()
+
+			if _, ok := message.D.(EventFiltered); ok {
+				continue
+			}
 
 			eventData, ok := message.D.(EventData)
 			if !ok && message.D != nil {

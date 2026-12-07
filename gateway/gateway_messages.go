@@ -20,17 +20,23 @@ type Message struct {
 	RawD json.RawMessage `json:"-"`
 }
 
+// rawMessage is a Message whose data isn't decoded yet.
+type rawMessage struct {
+	Op Opcode          `json:"op"`
+	S  int             `json:"s,omitempty"`
+	T  EventType       `json:"t,omitempty"`
+	D  json.RawMessage `json:"d,omitempty"`
+}
+
 func (e *Message) UnmarshalJSON(data []byte) error {
-	var v struct {
-		Op Opcode          `json:"op"`
-		S  int             `json:"s,omitempty"`
-		T  EventType       `json:"t,omitempty"`
-		D  json.RawMessage `json:"d,omitempty"`
-	}
+	var v rawMessage
 	if err := json.Unmarshal(data, &v); err != nil {
 		return err
 	}
+	return e.decode(v)
+}
 
+func (e *Message) decode(v rawMessage) error {
 	var (
 		messageData MessageData
 		err         error
@@ -108,7 +114,7 @@ func (e *Message) UnmarshalJSON(data []byte) error {
 		messageData = d
 	}
 	if err != nil {
-		return fmt.Errorf("failed to unmarshal message data: %s: %w", string(data), err)
+		return fmt.Errorf("failed to unmarshal message data: %s: %s: %w", v.T, string(v.D), err)
 	}
 	e.Op = v.Op
 	e.S = v.S
